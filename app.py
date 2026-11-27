@@ -15,8 +15,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL environment variable is not set.")
-GENERATED_PDF_DIR = os.path.join(BASE_DIR, "generated", "pdf")
-GENERATED_WORD_DIR = os.path.join(BASE_DIR, "generated", "word")
+GENERATED_BASE_DIR = "/tmp" if os.environ.get("VERCEL") else BASE_DIR
+GENERATED_PDF_DIR = os.path.join(GENERATED_BASE_DIR, "generated", "pdf")
+GENERATED_WORD_DIR = os.path.join(GENERATED_BASE_DIR, "generated", "word")
 
 os.makedirs(GENERATED_PDF_DIR, exist_ok=True)
 os.makedirs(GENERATED_WORD_DIR, exist_ok=True)
