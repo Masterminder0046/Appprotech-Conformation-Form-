@@ -1,14 +1,20 @@
 import os
-import sqlite3
 import random
 import string
 from datetime import datetime
+from dotenv import load_dotenv
+import psycopg
+from psycopg.rows import dict_row
 from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, send_file, send_from_directory, session, abort
 from pdf_generator import generate_pdf
 from docx_generator import generate_docx
 
+load_dotenv()
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_FILE = os.path.join(BASE_DIR, "database.db")
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL environment variable is not set.")
 GENERATED_PDF_DIR = os.path.join(BASE_DIR, "generated", "pdf")
 GENERATED_WORD_DIR = os.path.join(BASE_DIR, "generated", "word")
 
@@ -19,31 +25,31 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "approtech_official_secret_key_2026_x89a")
 
 AVAILABLE_DOMAINS = [
-    "Robotics",
-    "Internet of Things (IoT)",
-    "Embedded Systems",
+    "Full Stack Development (MERN)",
+    "Full Stack Development (Java)",
+    "Full Stack Development (Python)",
+    "Data Science",
     "Machine Learning",
+    "Artificial Intelligence",
     "UI/UX Design",
-    "Artificial Intelligence (AI)",
-    "Fullstack Development (python)",
-    "Data Analytics",
-    "Digital Marketing",
-    "Deep Learning",
-    "Fullstack Development (Java)",
-    "PCB DESIGN"
+    "3D Designing",
+    "Cybersecurity",
+    "Embedded Systems",
+    "IoT",
+    "Robotics",
+    "Data Analysis",
+    "Digital Marketing"
 ]
 
 def get_db():
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
 def init_db():
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS student_submissions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             application_id TEXT UNIQUE NOT NULL,
             full_name TEXT NOT NULL,
             registration_number TEXT NOT NULL,
@@ -64,8 +70,8 @@ def init_db():
     conn.commit()
 
     # Seed master reference student if empty
-    cursor.execute("SELECT COUNT(*) FROM student_submissions")
-    count = cursor.fetchone()[0]
+    cursor.execute("SELECT COUNT(*) AS cnt FROM student_submissions")
+    count = cursor.fetchone()["cnt"]
     if count == 0:
         cursor.execute("""
             INSERT INTO student_submissions (
@@ -75,7 +81,7 @@ def init_db():
             ) VALUES (
                 'APP-2026-42210', 'Sheik', '422122104046', 'sheik.student@example.com', '9876543210',
                 'BE/CSE', 'St.Anne''s CET', 'Cuddlore',
-                'Fullstack Development (python)', '2026-09-01', '2026-09-30', 30, 'Offline', 'Accepted', datetime('now')
+                'Full Stack Development (Python)', '2026-09-01', '2026-09-30', 30, 'Offline', 'Accepted', CURRENT_TIMESTAMP
             )
         """)
         conn.commit()
@@ -169,7 +175,7 @@ def submit():
     # Duplicate Submission Check
     cursor.execute("""
         SELECT id, application_id FROM student_submissions 
-        WHERE registration_number = ? AND internship_domain = ? AND start_date = ?
+        WHERE registration_number = %s AND internship_domain = %s AND start_date = %s
     """, (registration_number, internship_domain, start_date))
     existing = cursor.fetchone()
 
@@ -194,7 +200,7 @@ def submit():
             application_id, full_name, registration_number, email, phone,
             degree_department, institution_name, institution_location,
             internship_domain, start_date, end_date, duration_days, format_type, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'Pending')
     """, (
         app_id, full_name, registration_number, email, phone,
         degree_department, institution_name, institution_location,
@@ -223,7 +229,7 @@ def success(application_id=None):
 
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE application_id = ?", (application_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE application_id = %s", (application_id,))
     submission = cursor.fetchone()
     conn.close()
 
@@ -245,7 +251,7 @@ def success(application_id=None):
 def view_letter(application_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE application_id = ?", (application_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE application_id = %s", (application_id,))
     submission = cursor.fetchone()
     conn.close()
 
@@ -269,7 +275,7 @@ def view_letter(application_id):
 def download_pdf_by_app_id(application_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE application_id = ?", (application_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE application_id = %s", (application_id,))
     submission = cursor.fetchone()
     conn.close()
 
@@ -290,7 +296,7 @@ def download_pdf_by_app_id(application_id):
 def download_word_by_app_id(application_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE application_id = ?", (application_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE application_id = %s", (application_id,))
     submission = cursor.fetchone()
     conn.close()
 
@@ -386,12 +392,25 @@ def admin():
                            stats=stats, 
                            domains=AVAILABLE_DOMAINS)
 
+def _get_submission_stats(cursor):
+    """Return total and per-status submission counts."""
+    cursor.execute("SELECT status, COUNT(*) AS cnt FROM student_submissions GROUP BY status")
+    counts = {row["status"]: row["cnt"] for row in cursor.fetchall()}
+    cursor.execute("SELECT COUNT(*) AS cnt FROM student_submissions")
+    total = cursor.fetchone()["cnt"]
+    return {
+        "total": total,
+        "pending": counts.get("Pending", 0),
+        "accepted": counts.get("Accepted", 0),
+        "rejected": counts.get("Rejected", 0),
+    }
+
 @app.route("/admin/view/<int:sub_id>")
 @admin_required
 def admin_view_submission(sub_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE id = ?", (sub_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE id = %s", (sub_id,))
     submission = cursor.fetchone()
     conn.close()
 
@@ -417,26 +436,16 @@ def update_status(sub_id):
 
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("UPDATE student_submissions SET status = ? WHERE id = ?", (new_status, sub_id))
+    cursor.execute("UPDATE student_submissions SET status = %s WHERE id = %s", (new_status, sub_id))
     conn.commit()
 
     # Re-calculate statistics for live frontend update
-    cursor.execute("SELECT status, COUNT(*) FROM student_submissions GROUP BY status")
-    counts = dict(cursor.fetchall())
-    cursor.execute("SELECT COUNT(*) FROM student_submissions")
-    total = cursor.fetchone()[0]
+    stats = _get_submission_stats(cursor)
 
-    cursor.execute("SELECT full_name FROM student_submissions WHERE id = ?", (sub_id,))
+    cursor.execute("SELECT full_name FROM student_submissions WHERE id = %s", (sub_id,))
     student_row = cursor.fetchone()
     student_name = student_row["full_name"] if student_row else "Student"
     conn.close()
-
-    stats = {
-        "total": total,
-        "pending": counts.get("Pending", 0),
-        "accepted": counts.get("Accepted", 0),
-        "rejected": counts.get("Rejected", 0)
-    }
 
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
         return jsonify({
@@ -454,21 +463,11 @@ def update_status(sub_id):
 def delete_submission(sub_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM student_submissions WHERE id = ?", (sub_id,))
+    cursor.execute("DELETE FROM student_submissions WHERE id = %s", (sub_id,))
     conn.commit()
 
-    cursor.execute("SELECT status, COUNT(*) FROM student_submissions GROUP BY status")
-    counts = dict(cursor.fetchall())
-    cursor.execute("SELECT COUNT(*) FROM student_submissions")
-    total = cursor.fetchone()[0]
+    stats = _get_submission_stats(cursor)
     conn.close()
-
-    stats = {
-        "total": total,
-        "pending": counts.get("Pending", 0),
-        "accepted": counts.get("Accepted", 0),
-        "rejected": counts.get("Rejected", 0)
-    }
 
     if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
         return jsonify({"success": True, "stats": stats})
@@ -481,7 +480,7 @@ def delete_submission(sub_id):
 def admin_generate_pdf(sub_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE id = ?", (sub_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE id = %s", (sub_id,))
     submission = cursor.fetchone()
     conn.close()
 
@@ -503,7 +502,7 @@ def admin_generate_pdf(sub_id):
 def admin_generate_word(sub_id):
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM student_submissions WHERE id = ?", (sub_id,))
+    cursor.execute("SELECT * FROM student_submissions WHERE id = %s", (sub_id,))
     submission = cursor.fetchone()
     conn.close()
 

@@ -122,7 +122,7 @@
           </div>
           <div class="form-group">
             <label>Select Domain <span class="required-star">*</span></label>
-            <input type="hidden" id="internship_domain" name="internship_domain" value="Fullstack Development (python)" required>
+            <input type="hidden" id="internship_domain" name="internship_domain" value="Full Stack Development (Python)" required>
             
             <div class="domain-selector-container">
               <div class="domain-search-box">
@@ -132,7 +132,7 @@
 
               <div class="domain-chips-grid" id="domainChipsContainer">
                 {% for d in domains %}
-                <button type="button" class="domain-chip {% if d == 'Fullstack Development (python)' %}selected{% endif %}" data-domain="{{ d }}">
+                <button type="button" class="domain-chip {% if d == 'Full Stack Development (Python)' %}selected{% endif %}" data-domain="{{ d }}">
                   <i data-lucide="check" class="chip-check" style="width: 12px; height: 12px;"></i>
                   <span>{{ d }}</span>
                 </button>
